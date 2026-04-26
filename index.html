@@ -86,11 +86,14 @@
             background: linear-gradient(rgba(0,0,0,0.2), rgba(0,0,0,0.9)), url('https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=800');
             background-size: cover;
             background-position: center;
-            display: flex;
             flex-direction: column;
             justify-content: flex-end;
             padding: 40px 24px;
             z-index: 100;
+        }
+
+        #screen-splash.active {
+            display: flex;
         }
 
         .logo-large {
@@ -472,7 +475,7 @@
             </div>
             <button onclick="app.showScreen('cart')" style="position: relative; background: none; color: var(--black)">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
-                <span id="cart-badge-top" class="badge-cart" style="position: absolute; -top: 4px; -right: 4px; background: var(--primary); color: white; width: 16px; height: 16px; border-radius: 50%; display: none; font-size: 9px; align-items: center; justify-content: center; font-weight: 800;">0</span>
+                <span id="cart-badge-top" class="badge-cart" style="position: absolute; top: -4px; right: -4px; background: var(--primary); color: white; width: 16px; height: 16px; border-radius: 50%; display: none; font-size: 9px; align-items: center; justify-content: center; font-weight: 800;">0</span>
             </button>
         </div>
         
@@ -495,11 +498,10 @@
         <div id="featured-container" class="promo-scroll"></div>
     </div>
 
-    <!-- Product Detail Screen -->
-    <div id="screen-product" class="screen">
+        <div id="screen-product" class="screen">
         <div class="header-back" style="position: absolute; top: 10px; left: 0; z-index: 20; width: 100%; justify-content: space-between;">
             <button class="btn-round-white" onclick="app.showScreen('home')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m15 18-6-6 6-6"/></svg></button>
-            <div class="bg-white px-3 py-1 rounded-full text-[10px] font-bold border border-gray-100 shadow-sm">DETAILS</div>
+            <div style="background:white; padding: 4px 12px; border-radius: 50px; font-size: 10px; font-weight: 700; border: 1px solid #F0F0F0; box-shadow: 0 1px 4px rgba(0,0,0,0.06);">DETAILS</div>
             <div style="width: 40px"></div>
         </div>
         
@@ -572,10 +574,6 @@
                 <label style="border: 1px solid #E0E0E0; padding: 16px; border-radius: 12px; display: flex; gap: 12px; align-items: center;">
                     <input type="radio" name="payment" value="transfer">
                     <span>💸 Bank Transfer</span>
-                </label>
-                <label style="border: 1px solid #E0E0E0; padding: 16px; border-radius: 12px; display: flex; gap: 12px; align-items: center;">
-                    <input type="radio" name="payment" value="card">
-                    <span>💳 Card</span>
                 </label>
             </div>
 
@@ -691,10 +689,10 @@
             } catch (e) { return def; }
         }
 
-        window.app = {
+        const app = {
             currentScreen: 'splash',
             customer: getStored('mealo_customer', null),
-            token: localStorage.getItem('mealo_token') || null,
+            token: (function() { try { return localStorage.getItem('mealo_token'); } catch(e) { return null; } })(),
             cart: getStored('mealo_cart', []),
             menu: { categories: [], items: [] },
             promotions: [],
@@ -705,6 +703,7 @@
 
             init() {
                 try {
+                    console.log('Mealo App Initializing...');
                     if (this.token) {
                         this.showScreen('home');
                     }
@@ -717,7 +716,7 @@
 
             registerSW() {
                 if ('serviceWorker' in navigator) {
-                    navigator.serviceWorker.register('/sw.js');
+                    navigator.serviceWorker.register('/sw.js').catch(e => console.log('SW failed', e));
                 }
             },
 
@@ -734,81 +733,116 @@
                         headers,
                         body: body ? JSON.stringify(body) : null
                     });
+                    if (!response.ok) {
+                        const err = await response.json().catch(() => ({}));
+                        return err;
+                    }
                     return await response.json();
                 } catch (e) {
                     this.showToast('Network error, please try again.');
-                    console.error(e);
                     return null;
                 }
             },
 
             showScreen(screenId) {
-                document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-                const target = document.getElementById(`screen-${screenId}`);
-                if (target) {
-                    target.classList.add('active');
-                    this.currentScreen = screenId;
-                }
-
-                // Show/hide bottom nav
-                const noNavScreens = ['splash', 'auth'];
-                document.getElementById('bottom-nav').style.display = noNavScreens.includes(screenId) ? 'none' : 'flex';
-                
-                // Update nav active state
-                document.querySelectorAll('.nav-item').forEach(item => {
-                    if (item.onclick) {
-                        const code = item.onclick.toString();
-                        item.classList.toggle('active', code.includes(screenId));
+                try {
+                    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+                    const target = document.getElementById(`screen-${screenId}`);
+                    if (target) {
+                        target.classList.add('active');
+                        this.currentScreen = screenId;
                     }
-                });
 
-                // Screen specific logic
-                if (screenId === 'home') this.loadHome();
-                if (screenId === 'cart') this.renderCart();
-                if (screenId === 'checkout') this.renderCheckout();
-                if (screenId === 'profile') this.renderProfile();
-                if (screenId === 'orders') this.loadOrders();
+                    // Show/hide bottom nav
+                    const nav = document.getElementById('bottom-nav');
+                    if (nav) {
+                        const noNavScreens = ['splash', 'auth'];
+                        nav.style.display = noNavScreens.includes(screenId) ? 'none' : 'flex';
+                    }
+                    
+                    // Update nav active state
+                    document.querySelectorAll('.nav-item').forEach(item => {
+                        const itemOnclick = item.getAttribute('onclick');
+                        if (itemOnclick && itemOnclick.includes(screenId)) {
+                            item.classList.add('active');
+                        } else {
+                            item.classList.remove('active');
+                        }
+                    });
+
+                    // Screen specific logic
+                    if (screenId === 'checkout' && this.cart.length === 0) {
+                        this.showToast('Your cart is empty!');
+                        return;
+                    }
+                    
+                    if (screenId === 'home') this.loadHome();
+                    if (screenId === 'cart') this.renderCart();
+                    if (screenId === 'checkout') this.renderCheckout();
+                    if (screenId === 'profile') this.renderProfile();
+                    if (screenId === 'orders') this.loadOrders();
+                } catch (e) {
+                    console.error('showScreen error:', e);
+                }
             },
 
             showToast(msg) {
                 const t = document.getElementById('toast');
+                if (!t) return alert(msg);
                 t.innerText = msg;
                 t.classList.add('show');
                 setTimeout(() => t.classList.remove('show'), 3000);
             },
 
             getStarted() {
-                if (this.token) this.showScreen('home');
-                else this.showScreen('auth');
+                try {
+                    if (this.token) this.showScreen('home');
+                    else this.showScreen('auth');
+                } catch (e) {
+                    this.showScreen('auth');
+                }
             },
 
             async handleAuth() {
                 const phone = document.getElementById('auth-phone').value;
                 const nameInput = document.getElementById('auth-name');
                 const btn = document.getElementById('btn-auth-continue');
-                
+
                 if (!phone) return this.showToast('Enter your phone number');
 
                 btn.disabled = true;
                 btn.innerText = 'Loading...';
 
-                if (nameInput.offsetParent) {
-                    // Registration path
-                    const name = nameInput.value;
-                    if (!name) return (this.showToast('Enter your name'), btn.disabled = false, btn.innerText = 'Continue');
+                if (nameInput && nameInput.closest('#register-fields') && 
+                    nameInput.closest('#register-fields').style.display !== 'none') {
+                    // REGISTRATION PATH
+                    const name = nameInput.value.trim();
+                    if (!name) {
+                        this.showToast('Enter your name');
+                        btn.disabled = false;
+                        btn.innerText = 'Register & Continue';
+                        return;
+                    }
                     const res = await this.api('/register-customer', 'POST', { name, phone });
-                    if (res && res.token) this.loginSuccess(res);
-                } else {
-                    // Login path
-                    const res = await this.api('/login-customer', 'POST', { phone });
-                    if (res && res.token) {
+                    if (res && res.success && res.token) {
                         this.loginSuccess(res);
                     } else {
-                        document.getElementById('register-fields').style.display = 'block';
+                        this.showToast(res?.error || 'Registration failed');
+                        btn.disabled = false;
                         btn.innerText = 'Register & Continue';
                     }
+                } else {
+                    // LOGIN PATH
+                    const res = await this.api('/login-customer', 'POST', { phone });
+                    if (res && res.success && res.token) {
+                        this.loginSuccess(res);
+                    } else {
+                        // Show name field for registration
+                        document.getElementById('register-fields').style.display = 'block';
+                        btn.innerText = 'Register & Continue';
+                        btn.disabled = false;
+                    }
                 }
-                btn.disabled = false;
             },
 
             loginSuccess(res) {
@@ -832,6 +866,7 @@
             async loadHome() {
                 if (this.customer) {
                     document.getElementById('greeting').innerText = `Hi, ${this.customer.name}!`;
+                    document.getElementById('customer-name-heading').innerText = `Hey, ${this.customer.name}`;
                 }
                 
                 // Skeleton loading
@@ -842,14 +877,14 @@
                     this.api('/get-promotions')
                 ]);
 
-                if (menuData) {
-                    this.menu = menuData;
+                if (menuData && menuData.data) {
+                    this.menu = menuData.data;
                     this.renderCategories();
                     this.renderMenu();
                     this.renderFeatured();
                 }
-                if (promoData) {
-                    this.promotions = promoData.promotions;
+                if (promoData && promoData.data) {
+                    this.promotions = promoData.data?.promotions ?? [];
                     this.renderPromos();
                 }
             },
@@ -1129,9 +1164,15 @@
                 const name = document.getElementById('chk-name').value;
                 const phone = document.getElementById('chk-phone').value;
                 const addr = document.getElementById('chk-address').value;
-                const payment = document.querySelector('input[name="payment"]:checked').value;
+                
+                const paymentRadio = document.querySelector('input[name="payment"]:checked');
+                if (!paymentRadio) return this.showToast('Please select a payment method');
+                const payment = paymentRadio.value;
                 
                 if (!name || !phone || !addr) return this.showToast('Please fill all required fields');
+
+                document.querySelector('#screen-checkout .btn-get-started').disabled = true;
+                document.querySelector('#screen-checkout .btn-get-started').innerText = 'Placing Order...';
 
                 const subtotal = this.cart.reduce((s, i) => s + (i.item_price * i.quantity), 0);
                 const delivery = 500;
@@ -1141,6 +1182,7 @@
                 }
 
                 const payload = {
+                    session_token: this.token,
                     customer_name: name,
                     customer_phone: phone,
                     delivery_address: addr,
@@ -1164,30 +1206,43 @@
                     notes: document.getElementById('chk-notes').value
                 };
 
-                const res = await this.api('/place-order', 'POST', payload);
-                if (res && res.order) {
-                    document.getElementById('confirm-order-no').innerText = res.order.order_number;
-                    this.cart = [];
-                    localStorage.removeItem('mealo_cart');
-                    this.updateCartBadges();
-                    this.showScreen('confirm');
+                try {
+                    const res = await this.api('/place-order', 'POST', payload);
+                    if (res && res.data) {
+                        document.getElementById('confirm-order-no').innerText = res.data.order_number;
+                        this.cart = [];
+                        localStorage.removeItem('mealo_cart');
+                        this.updateCartBadges();
+                        this.showScreen('confirm');
+                    } else {
+                        this.showToast(res?.error || 'Failed to place order. Please try again.');
+                    }
+                } catch (e) {
+                    this.showToast('Order failed. Please try again.');
+                } finally {
+                    const btn = document.querySelector('#screen-checkout .btn-get-started');
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerText = 'Place Order';
+                    }
                 }
             },
 
             async loadOrders() {
                 const container = document.getElementById('orders-list');
                 const res = await this.api('/get-customer-orders');
-                if (res && res.orders) {
-                    if (res.orders.length === 0) {
+                if (res && res.data?.orders) {
+                    const orders = res.data.orders;
+                    if (orders.length === 0) {
                         container.innerHTML = '<p style="color: var(--text-muted);">You haven\'t placed any orders yet.</p>';
                     } else {
-                        container.innerHTML = res.orders.map(o => `
+                        container.innerHTML = orders.map(o => `
                             <div style="background: var(--white); padding: 16px; border-radius: 12px; box-shadow: var(--shadow); margin-bottom: 12px;" onclick="document.getElementById('track-input').value='${o.order_number}'; app.trackOrder();">
                                 <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
                                     <span style="font-weight: 600;">${o.order_no || o.order_number}</span>
                                     <span style="color: var(--primary); font-weight: 700;">₦${o.total.toLocaleString()}</span>
                                 </div>
-                                <div style="font-size: 12px; color: var(--text-muted);">${new Date(o.created_at).toLocaleDateString()} • ${o.status}</div>
+                                <div style="font-size: 12px; color: var(--text-muted);">${new Date(o.created_at).toLocaleDateString()} • ${o.status.replace(/_/g, ' ')}</div>
                             </div>
                         `).join('');
                     }
@@ -1201,16 +1256,17 @@
                 const container = document.getElementById('tracking-content');
                 container.innerHTML = '<div class="skeleton" style="height: 100px; border-radius: 12px;"></div>';
                 
-                const res = await this.api(`/track-order?order_number=${num}`);
-                if (res && res.order) {
+                const res = await this.api(`/track-order?order_number=${num}&session_token=${this.token}`);
+                if (res && res.data) {
+                    const order = res.data;
                     const statusSteps = ['pending', 'confirmed', 'preparing', 'out_for_delivery', 'delivered'];
-                    const currentIdx = statusSteps.indexOf(res.order.status);
+                    const currentIdx = statusSteps.indexOf(order.status);
                     
                     container.innerHTML = `
                         <div style="background: var(--white); padding: 24px; border-radius: 20px; box-shadow: var(--shadow);">
                             <div style="margin-bottom: 24px;">
                                 <div style="font-size: 14px; color: var(--text-muted);">Order Status</div>
-                                <div style="font-size: 24px; font-weight: 700; text-transform: capitalize;">${res.order.status.replace(/_/g, ' ')}</div>
+                                <div style="font-size: 24px; font-weight: 700; text-transform: capitalize;">${order.status.replace(/_/g, ' ')}</div>
                             </div>
                             
                             <div style="display: flex; flex-direction: column; gap: 20px; position: relative;">
@@ -1227,20 +1283,20 @@
                                 }).join('')}
                             </div>
 
-                            ${res.order.rider_name ? `
+                            ${order.rider_name ? `
                                 <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #EEE; display: flex; align-items: center; gap: 12px;">
                                     <div style="width: 40px; height: 40px; border-radius: 50%; background: #F0F0F0; display: flex; align-items: center; justify-content: center;">🚴‍♂️</div>
                                     <div style="flex: 1;">
-                                        <div style="font-weight: 600;">${res.order.rider_name}</div>
+                                        <div style="font-weight: 600;">${order.rider_name}</div>
                                         <div style="font-size: 12px; color: var(--text-muted);">Your rider is nearby</div>
                                     </div>
-                                    <a href="tel:${res.order.rider_phone}" style="background: var(--primary); color: white; padding: 8px 16px; border-radius: 50px; text-decoration: none; font-size: 12px;">Call</a>
+                                    <a href="tel:${order.rider_phone}" style="background: var(--primary); color: white; padding: 8px 16px; border-radius: 50px; text-decoration: none; font-size: 12px;">Call</a>
                                 </div>
                             ` : ''}
                         </div>
                     `;
                 } else {
-                    container.innerHTML = '<p style="color: #EB5757;">Order not found. Check the order number.</p>';
+                    container.innerHTML = `<p style="color: #EB5757;">${res?.error || 'Order not found. Check the order number.'}</p>`;
                 }
             },
 
@@ -1249,18 +1305,19 @@
                     document.getElementById('profile-name').innerText = this.customer.name;
                     document.getElementById('profile-phone').innerText = this.customer.phone;
                     
-                    // Fetch full customer profile for stats
-                    const res = await this.api('/login-customer', 'POST', { phone: this.customer.phone });
-                    if (res && res.customer) {
-                        this.customer = res.customer;
-                        document.getElementById('profile-points').innerText = this.customer.loyalty_points || 0;
-                        document.getElementById('stat-orders').innerText = this.customer.total_orders || 0;
-                        document.getElementById('stat-spent').innerText = `₦${(this.customer.total_spent || 0).toLocaleString()}`;
+                    // Fetch full customer profile stats via get-customer-orders
+                    const res = await this.api('/get-customer-orders?limit=1');
+                    if (res && res.data?.customer) {
+                        const c = res.data.customer;
+                        document.getElementById('profile-points').innerText = c.loyalty_points ?? 0;
+                        document.getElementById('stat-orders').innerText = c.total_orders ?? 0;
+                        document.getElementById('stat-spent').innerText = `₦${(c.total_spent ?? 0).toLocaleString()}`;
                     }
                 }
             }
         };
 
+        window.app = app;
         app.init();
     </script>
 
